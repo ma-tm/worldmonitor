@@ -54,10 +54,10 @@ import { getCurrentTheme } from '@/utils';
 import { trackCriticalBannerAction } from '@/services/analytics';
 import { getSecretState } from '@/services/runtime-config';
 
-const IRAN_START_LAT = 32.4279;
-const IRAN_START_LON = 53.6880;
-const IRAN_START_ZOOM = 4.8;
-const IRAN_START_MOBILE_ZOOM = 4.2;
+const INDIA_START_LAT = 22.5937;
+const INDIA_START_LON = 78.9629;
+const INDIA_START_ZOOM = 4.8;
+const INDIA_START_MOBILE_ZOOM = 4.2;
 
 export interface PanelLayoutCallbacks {
   openCountryStory: (code: string, name: string) => void;
@@ -477,10 +477,10 @@ export class PanelLayoutManager implements AppModule {
       this.ctx.initialUrlState?.view !== undefined ||
       this.ctx.initialUrlState?.zoom !== undefined;
     const initialZoom = isFullVariant
-      ? (this.ctx.isMobile ? IRAN_START_MOBILE_ZOOM : IRAN_START_ZOOM)
+      ? (this.ctx.isMobile ? INDIA_START_MOBILE_ZOOM : INDIA_START_ZOOM)
       : (this.ctx.isMobile ? 2.5 : 1.0);
     const initialView = isFullVariant
-      ? 'mena'
+      ? 'asia'
       : (this.ctx.isMobile ? this.ctx.resolvedLocation : 'global');
     this.ctx.map = new MapContainer(mapContainer, {
       zoom: initialZoom,
@@ -493,7 +493,7 @@ export class PanelLayoutManager implements AppModule {
     this.ctx.map.initEscalationGetters();
     this.ctx.currentTimeRange = this.ctx.map.getTimeRange();
     if (isFullVariant && !hasUrlMapOverride) {
-      this.ctx.map.setCenter(IRAN_START_LAT, IRAN_START_LON, initialZoom);
+      this.ctx.map.setCenter(INDIA_START_LAT, INDIA_START_LON, initialZoom);
     }
 
     this.createNewsPanel('politics', 'panels.politics');
