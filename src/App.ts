@@ -8,7 +8,7 @@ import {
   STORAGE_KEYS,
   SITE_VARIANT,
 } from '@/config';
-import { sanitizeLayersForVariant } from '@/config/map-layer-definitions';
+import { sanitizeLayersForVariant, getAllowedLayerKeys } from '@/config/map-layer-definitions';
 import type { MapVariant } from '@/config/map-layer-definitions';
 import { initDB, cleanOldSnapshots, isAisConfigured, initAisStream, isOutagesConfigured, disconnectAisStream } from '@/services';
 import { mlWorker } from '@/services/ml-worker';
@@ -187,7 +187,23 @@ export class App {
       }
     }
 
+    // Full variant deployment profile: always keep live media panels disabled.
+    if (currentVariant === 'full') {
+      if (panelSettings['live-news']) {
+        panelSettings['live-news'] = { ...panelSettings['live-news'], enabled: false };
+      }
+      if (panelSettings['live-webcams']) {
+        panelSettings['live-webcams'] = { ...panelSettings['live-webcams'], enabled: false };
+      }
+    }
+
     let initialUrlState: ParsedMapUrlState | null = parseMapUrlState(window.location.search, mapLayers);
+    if (currentVariant === 'full') {
+      const allowedFullLayers = getAllowedLayerKeys('full');
+      for (const key of allowedFullLayers) {
+        mapLayers[key] = true;
+      }
+    }
     if (initialUrlState.layers) {
       mapLayers = sanitizeLayersForVariant(initialUrlState.layers, currentVariant as MapVariant);
       initialUrlState.layers = mapLayers;
@@ -396,7 +412,7 @@ export class App {
     showProBanner(this.state.container);
 
     const mobileGeoCoords = await geoCoordsPromise;
-    if (mobileGeoCoords && this.state.map) {
+    if (mobileGeoCoords && this.state.map && SITE_VARIANT !== 'full') {
       this.state.map.setCenter(mobileGeoCoords.lat, mobileGeoCoords.lon, 6);
     }
 

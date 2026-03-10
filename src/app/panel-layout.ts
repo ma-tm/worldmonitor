@@ -54,6 +54,11 @@ import { getCurrentTheme } from '@/utils';
 import { trackCriticalBannerAction } from '@/services/analytics';
 import { getSecretState } from '@/services/runtime-config';
 
+const IRAN_START_LAT = 32.4279;
+const IRAN_START_LON = 53.6880;
+const IRAN_START_ZOOM = 4.8;
+const IRAN_START_MOBILE_ZOOM = 4.2;
+
 export interface PanelLayoutCallbacks {
   openCountryStory: (code: string, name: string) => void;
   openCountryBrief: (code: string) => void;
@@ -465,16 +470,31 @@ export class PanelLayoutManager implements AppModule {
 
     const mapContainer = document.getElementById('mapContainer') as HTMLElement;
     const preferGlobe = loadFromStorage<string>(STORAGE_KEYS.mapMode, 'flat') === 'globe';
+    const isFullVariant = SITE_VARIANT === 'full';
+    const hasUrlMapOverride =
+      this.ctx.initialUrlState?.lat !== undefined ||
+      this.ctx.initialUrlState?.lon !== undefined ||
+      this.ctx.initialUrlState?.view !== undefined ||
+      this.ctx.initialUrlState?.zoom !== undefined;
+    const initialZoom = isFullVariant
+      ? (this.ctx.isMobile ? IRAN_START_MOBILE_ZOOM : IRAN_START_ZOOM)
+      : (this.ctx.isMobile ? 2.5 : 1.0);
+    const initialView = isFullVariant
+      ? 'mena'
+      : (this.ctx.isMobile ? this.ctx.resolvedLocation : 'global');
     this.ctx.map = new MapContainer(mapContainer, {
-      zoom: this.ctx.isMobile ? 2.5 : 1.0,
+      zoom: initialZoom,
       pan: { x: 0, y: 0 },
-      view: this.ctx.isMobile ? this.ctx.resolvedLocation : 'global',
+      view: initialView,
       layers: this.ctx.mapLayers,
       timeRange: '7d',
     }, preferGlobe);
 
     this.ctx.map.initEscalationGetters();
     this.ctx.currentTimeRange = this.ctx.map.getTimeRange();
+    if (isFullVariant && !hasUrlMapOverride) {
+      this.ctx.map.setCenter(IRAN_START_LAT, IRAN_START_LON, initialZoom);
+    }
 
     this.createNewsPanel('politics', 'panels.politics');
     this.createNewsPanel('tech', 'panels.tech');
@@ -683,11 +703,11 @@ export class PanelLayoutManager implements AppModule {
       this.ctx.panels['gulf-economies'] = new GulfEconomiesPanel();
     }
 
-    if (this.shouldCreatePanel('live-news')) {
+    if (SITE_VARIANT !== 'full' && this.shouldCreatePanel('live-news') && this.ctx.panelSettings['live-news']?.enabled !== false) {
       this.ctx.panels['live-news'] = new LiveNewsPanel();
     }
 
-    if (this.shouldCreatePanel('live-webcams')) {
+    if (SITE_VARIANT !== 'full' && this.shouldCreatePanel('live-webcams') && this.ctx.panelSettings['live-webcams']?.enabled !== false) {
       this.ctx.panels['live-webcams'] = new LiveWebcamsPanel();
     }
 

@@ -141,6 +141,7 @@ import { fetchPositiveGeoEvents, geocodePositiveNewsItems, type PositiveGeoEvent
 import type { HappyContentCategory } from '@/services/positive-classifier';
 import { fetchKindnessData } from '@/services/kindness-data';
 import { getPersistentCache, setPersistentCache } from '@/services/persistent-cache';
+import { getCountryAtCoordinates, matchCountryNamesInText, nameToCountryCode } from '@/services/country-geometry';
 import {
   buildDailyMarketBrief,
   cacheDailyMarketBrief,
@@ -179,6 +180,24 @@ function protoItemToNewsItem(p: ProtoNewsItem): NewsItem {
 }
 
 const CYBER_LAYER_ENABLED = import.meta.env.VITE_ENABLE_CYBER_LAYER === 'true';
+const IRAN_COUNTRY_CODE = 'IR';
+const IRAN_NEWS_KEYWORDS = [
+  'iran',
+  'iranian',
+  'tehran',
+  'isfahan',
+  'esfahan',
+  'shiraz',
+  'mashhad',
+  'tabriz',
+  'qom',
+  'ahvaz',
+  'bandar abbas',
+  'persian gulf',
+  'strait of hormuz',
+  'irgc',
+  'khamenei',
+] as const;
 
 export interface DataLoaderCallbacks {
   renderCriticalBanner: (postures: TheaterPostureSummary[]) => void;
@@ -654,12 +673,41 @@ export class DataLoaderManager implements AppModule {
     return labels[range];
   }
 
+  private isIranRelatedNewsItem(item: NewsItem): boolean {
+    const parts = [item.title, item.locationName, item.link, item.source]
+      .filter((part): part is string => typeof part === 'string' && part.length > 0);
+    const combined = parts.join(' ');
+    const tokens = tokenizeForMatch(combined);
+
+    for (const keyword of IRAN_NEWS_KEYWORDS) {
+      if (matchKeyword(tokens, keyword)) return true;
+    }
+
+    const locationCode = item.locationName ? nameToCountryCode(item.locationName) : null;
+    if (locationCode === IRAN_COUNTRY_CODE) return true;
+
+    const matchedCodes = matchCountryNamesInText(item.title);
+    if (matchedCodes.includes(IRAN_COUNTRY_CODE)) return true;
+
+    if (item.lat != null && item.lon != null) {
+      const country = getCountryAtCoordinates(item.lat, item.lon, [IRAN_COUNTRY_CODE]);
+      if (country?.code === IRAN_COUNTRY_CODE) return true;
+    }
+
+    return false;
+  }
+
+  private filterIranOnlyNewsItems(items: NewsItem[]): NewsItem[] {
+    return items.filter(item => this.isIranRelatedNewsItem(item));
+  }
+
   renderNewsForCategory(category: string, items: NewsItem[]): void {
-    this.ctx.newsByCategory[category] = items;
+    const iranOnlyItems = this.filterIranOnlyNewsItems(items);
+    this.ctx.newsByCategory[category] = iranOnlyItems;
     const panel = this.ctx.newsPanels[category];
     if (!panel) return;
-    const filteredItems = this.filterItemsByTimeRange(items);
-    if (filteredItems.length === 0 && items.length > 0) {
+    const filteredItems = this.filterItemsByTimeRange(iranOnlyItems);
+    if (filteredItems.length === 0 && iranOnlyItems.length > 0) {
       panel.renderFilteredEmpty(`No items in ${this.getTimeRangeLabel()}`);
       return;
     }
@@ -697,6 +745,7 @@ export class DataLoaderManager implements AppModule {
         let items = (digest.categories[category]?.items ?? [])
           .map(protoItemToNewsItem)
           .filter(i => enabledNames.has(i.source));
+        items = this.filterIranOnlyNewsItems(items);
 
         ingestHeadlines(items.map(i => ({ title: i.title, pubDate: i.pubDate, source: i.source, link: i.link })));
 
@@ -768,7 +817,9 @@ export class DataLoaderManager implements AppModule {
         }
       };
 
-      const staleItems = this.getStaleNewsItems(category).filter(i => enabledNames.has(i.source));
+      const staleItems = this.filterIranOnlyNewsItems(
+        this.getStaleNewsItems(category).filter(i => enabledNames.has(i.source))
+      );
       if (staleItems.length > 0) {
         console.warn(`[News] Digest missing for "${category}", serving stale headlines (${staleItems.length})`);
         this.renderNewsForCategory(category, staleItems);
@@ -796,14 +847,15 @@ export class DataLoaderManager implements AppModule {
         console.warn(`[News] Digest missing for "${category}", using per-feed fallback (${fallbackFeeds.length} feeds)`);
       }
 
-      const items = await fetchCategoryFeeds(fallbackFeeds, {
+      const items = this.filterIranOnlyNewsItems(await fetchCategoryFeeds(fallbackFeeds, {
         batchSize: this.perFeedFallbackBatchSize,
         onBatch: (partialItems) => {
-          scheduleRender(partialItems);
-          this.flashMapForNews(partialItems);
-          checkBatchForBreakingAlerts(partialItems);
+          const iranOnlyBatch = this.filterIranOnlyNewsItems(partialItems);
+          scheduleRender(iranOnlyBatch);
+          this.flashMapForNews(iranOnlyBatch);
+          checkBatchForBreakingAlerts(iranOnlyBatch);
         },
-      });
+      }));
 
       this.renderNewsForCategory(category, items);
       if (panel) {
@@ -901,9 +953,9 @@ export class DataLoaderManager implements AppModule {
         this.ctx.statusPanel?.updateFeed('Intel', { status: 'ok', itemCount: 0 });
       } else if (digest?.categories && 'intel' in digest.categories) {
         // Digest branch for intel
-        const intel = (digest.categories['intel']?.items ?? [])
+        const intel = this.filterIranOnlyNewsItems((digest.categories['intel']?.items ?? [])
           .map(protoItemToNewsItem)
-          .filter(i => enabledIntelNames.has(i.source));
+          .filter(i => enabledIntelNames.has(i.source)));
         checkBatchForBreakingAlerts(intel);
         this.renderNewsForCategory('intel', intel);
         if (intelPanel) {
@@ -917,7 +969,9 @@ export class DataLoaderManager implements AppModule {
         collectedNews.push(...intel);
         this.flashMapForNews(intel);
       } else {
-        const staleIntel = this.getStaleNewsItems('intel').filter(i => enabledIntelNames.has(i.source));
+        const staleIntel = this.filterIranOnlyNewsItems(
+          this.getStaleNewsItems('intel').filter(i => enabledIntelNames.has(i.source))
+        );
         if (staleIntel.length > 0) {
           console.warn(`[News] Intel digest missing, serving stale headlines (${staleIntel.length})`);
           this.renderNewsForCategory('intel', staleIntel);
@@ -944,7 +998,7 @@ export class DataLoaderManager implements AppModule {
             fetchCategoryFeeds(fallbackIntelFeeds, { batchSize: this.perFeedFallbackBatchSize }),
           ]);
           if (intelResult[0]?.status === 'fulfilled') {
-            const intel = intelResult[0].value;
+            const intel = this.filterIranOnlyNewsItems(intelResult[0].value);
             checkBatchForBreakingAlerts(intel);
             this.renderNewsForCategory('intel', intel);
             if (intelPanel) {
